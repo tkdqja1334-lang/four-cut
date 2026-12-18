@@ -233,6 +233,12 @@
   <div class="result-side">
     <h1>완성!<small>사진을 누르면 그 칸만 다시 찍을 수 있어요</small></h1>
     <div class="group">
+      <div class="label">프레임 바꾸기</div>
+      <div class="theme-cards" id="resultThemes"></div>
+      <div id="resultLayoutRow" style="margin-top:12px"><div class="row" id="resultLayouts"></div></div>
+      <div class="row" id="resultColors" style="margin-top:12px"></div>
+    </div>
+    <div class="group">
       <div class="label">필터</div>
       <div class="row" id="filterChips"></div>
     </div>
@@ -242,7 +248,7 @@
     <div class="actions">
       <button class="btn" id="repick" hidden>사진 다시 고르기</button>
       <button class="btn" id="retakeAll">처음부터 다시 찍기</button>
-      <button class="btn" id="backHome">프레임 바꾸기</button>
+      <button class="btn" id="backHome">처음 화면으로</button>
     </div>
   </div>
 </section>
@@ -499,11 +505,19 @@ function decoNight(ctx, L, S, fy, c) {
   star(ctx, g.x, g.y, 34 * k, '#ffe27a', 0);
 }
 
-function applyTheme(key) {
+// 테마를 적용한 설정값 (keepLayout: 이미 찍은 사진이 있어 칸 배치를 유지)
+function themedCfg(base, key, keepLayout) {
   const t = THEMES[key];
-  if (key === 'none') Object.assign(cfg, { bg: '#ffffff', fg: '#111111', title: 'my four cut', date: true, round: false });
-  Object.assign(cfg, t.set, { theme: key });
-  saveCfg(); refreshHome();
+  const c = { ...base };
+  if (key === 'none') Object.assign(c, { bg: '#ffffff', fg: '#111111', title: 'my four cut', date: true, round: false });
+  Object.assign(c, t.set, { theme: key });
+  if (keepLayout) c.layout = base.layout;
+  return c;
+}
+function applyTheme(key, keepLayout = false) {
+  Object.assign(cfg, themedCfg(cfg, key, keepLayout));
+  saveCfg();
+  if ($('result').classList.contains('active')) showResult(); else refreshHome();
 }
 function buildThemeCards() {
   const el = $('themeCards'); el.innerHTML = '';
@@ -770,8 +784,30 @@ $('photoFiles').onchange = async e => {
 };
 
 // ================= 결과 =================
+// 결과 화면: 찍은 사진 그대로 프레임 바꾸기
+function refreshResultFrames() {
+  const el = $('resultThemes'); el.innerHTML = '';
+  const big = document.createElement('canvas');
+  Object.entries(THEMES).forEach(([key, t]) => {
+    render(big, photos, { placeholder: true }, themedCfg(cfg, key, true));
+    const b = document.createElement('button');
+    b.className = 'theme-card' + (key === (cfg.theme || 'none') ? ' on' : '');
+    const th = document.createElement('canvas');
+    const L = layout(); th.width = 120; th.height = Math.round(120 * L.H / L.W);
+    th.getContext('2d').drawImage(big, 0, 0, th.width, th.height);
+    const span = document.createElement('span'); span.textContent = t.name;
+    b.append(th, span); b.onclick = () => applyTheme(key, true);
+    el.appendChild(b);
+  });
+  // 같은 장수의 레이아웃끼리만 바꿀 수 있음 (세로 4컷 ↔ 2×2 4컷)
+  const same = Object.entries(LAYOUTS).filter(([, v]) => v.cols * v.rows === shotCount());
+  $('resultLayoutRow').hidden = same.length < 2;
+  chips($('resultLayouts'), same.map(([k, v]) => [k, v.name]), cfg.layout, k => { cfg.layout = k; saveCfg(); showResult(); });
+  swatches($('resultColors'), FRAME_COLORS, cfg.bg, c => { cfg.bg = c; saveCfg(); showResult(); });
+}
 function showResult() {
   show('result');
+  refreshResultFrames();
   chips($('filterChips'), Object.entries(FILTERS).map(([k, v]) => [k, v.name]), cfg.filter, k => {
     cfg.filter = k; saveCfg(); showResult();
   });
