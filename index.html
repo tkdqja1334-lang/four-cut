@@ -56,6 +56,11 @@
   .btn { padding: 16px 22px; border-radius: 16px; font-weight: 700; font-size: 17px; background: #fff; border: 2px solid var(--line); }
   .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
   .btn.big { font-size: 22px; padding: 22px 40px; border-radius: 22px; box-shadow: 0 8px 24px rgba(255,122,89,.35); }
+  .theme-cards { display: flex; gap: 12px; overflow-x: auto; padding: 4px 2px 8px; -webkit-overflow-scrolling: touch; }
+  .theme-card { flex: 0 0 auto; display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--sub); }
+  .theme-card canvas { width: 72px; height: 108px; border-radius: 8px; box-shadow: 0 2px 8px rgba(80,40,20,.15); border: 3px solid transparent; }
+  .theme-card.on canvas { border-color: var(--accent); }
+  .theme-card.on { color: var(--accent); }
   .hint { font-size: 13px; color: var(--sub); margin-top: 10px; line-height: 1.5; }
   .actions { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
 
@@ -114,6 +119,12 @@
   </div>
   <div class="settings-col">
     <h1>나만의 네컷<small>프레임을 꾸미고 촬영해 보세요</small></h1>
+
+    <div class="group">
+      <div class="label">테마 프레임</div>
+      <div class="theme-cards" id="themeCards"></div>
+      <div class="hint">테마를 고른 뒤에도 아래에서 색·문구·레이아웃을 바꿀 수 있어요.</div>
+    </div>
 
     <div class="group">
       <div class="label">레이아웃</div>
@@ -225,7 +236,7 @@ const FILTERS = {
 };
 
 const DEFAULTS = { layout: 'strip', bg: '#ffffff', fg: '#111111', title: 'my four cut', date: true,
-                   round: false, timer: 5, mirror: true, overlay: null, filter: 'none' };
+                   round: false, timer: 5, mirror: true, overlay: null, filter: 'none', theme: 'none' };
 let cfg = loadCfg();
 let overlayImg = null;
 let photos = [];          // 각 칸의 캡처 (canvas)
@@ -241,16 +252,18 @@ function saveCfg() {
   catch { toast('프레임 이미지가 너무 커서 저장하지 못했어요 (이번에만 적용돼요)'); }
 }
 const $ = id => document.getElementById(id);
-function layout() { return LAYOUTS[cfg.layout] || LAYOUTS.strip; }
+function layout(c = cfg) { return LAYOUTS[c.layout] || LAYOUTS.strip; }
 
-// 칸 위치 계산
-function slots(L) {
+// 칸 위치 계산 (titleTop이면 문구 영역이 위로 감)
+function slots(L, c = cfg) {
+  const top = c.titleTop ? L.footer : L.pad;
+  const bottom = c.titleTop ? L.pad : L.footer;
   const sw = (L.W - L.pad * 2 - L.gap * (L.cols - 1)) / L.cols;
-  const sh = (L.H - L.pad - L.footer - L.gap * (L.rows - 1)) / L.rows;
+  const sh = (L.H - top - bottom - L.gap * (L.rows - 1)) / L.rows;
   const out = [];
   for (let r = 0; r < L.rows; r++)
-    for (let c = 0; c < L.cols; c++)
-      out.push({ x: L.pad + c * (sw + L.gap), y: L.pad + r * (sh + L.gap), w: sw, h: sh });
+    for (let col = 0; col < L.cols; col++)
+      out.push({ x: L.pad + col * (sw + L.gap), y: top + r * (sh + L.gap), w: sw, h: sh });
   return out;
 }
 function shotCount() { return layout().cols * layout().rows; }
@@ -267,46 +280,198 @@ function drawCover(ctx, src, s) {
   const cw = s.w / scale, ch = s.h / scale;
   ctx.drawImage(src, (sw - cw) / 2, (sh - ch) / 2, cw, ch, s.x, s.y, s.w, s.h);
 }
-function render(canvas, imgs, { placeholder = false } = {}) {
-  const L = layout();
+function render(canvas, imgs, { placeholder = false } = {}, c = cfg, overlay = overlayImg) {
+  const L = layout(c);
   canvas.width = L.W; canvas.height = L.H;
   const ctx = canvas.getContext('2d');
-  ctx.fillStyle = cfg.bg; ctx.fillRect(0, 0, L.W, L.H);
-  const r = cfg.round ? Math.min(L.W, L.H) * 0.025 : 0;
-  slots(L).forEach((s, i) => {
+  ctx.fillStyle = c.bg; ctx.fillRect(0, 0, L.W, L.H);
+  const r = c.round ? Math.min(L.W, L.H) * 0.025 : 0;
+  const S = slots(L, c);
+  S.forEach((s, i) => {
     ctx.save();
     roundRect(ctx, s.x, s.y, s.w, s.h, r); ctx.clip();
     if (imgs[i]) {
-      ctx.filter = FILTERS[cfg.filter]?.css || 'none';
+      ctx.filter = FILTERS[c.filter]?.css || 'none';
       drawCover(ctx, imgs[i], s);
       ctx.filter = 'none';
     } else if (placeholder) {
-      ctx.fillStyle = 'rgba(128,128,128,.18)'; ctx.fillRect(s.x, s.y, s.w, s.h);
-      ctx.fillStyle = 'rgba(128,128,128,.6)';
+      ctx.fillStyle = c.slotColor || 'rgba(128,128,128,.18)'; ctx.fillRect(s.x, s.y, s.w, s.h);
+      ctx.fillStyle = 'rgba(128,128,128,.45)';
       ctx.font = `600 ${Math.round(s.h * 0.16)}px sans-serif`;
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillText(i + 1, s.x + s.w / 2, s.y + s.h / 2);
     }
     ctx.restore();
   });
-  if (overlayImg) ctx.drawImage(overlayImg, 0, 0, L.W, L.H);
-  // 하단 문구
-  const fy = L.H - L.footer;
-  ctx.fillStyle = cfg.fg; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  if (overlay) ctx.drawImage(overlay, 0, 0, L.W, L.H);
+  // 문구 (아래 또는 위)
+  const fy = c.titleTop ? 0 : L.H - L.footer;
+  ctx.fillStyle = c.fg; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   const base = L.W > 800 ? 1.6 : 1;
-  const hasDate = cfg.date;
-  if (cfg.title) {
-    ctx.font = `700 ${Math.round(46 * base)}px -apple-system, "Apple SD Gothic Neo", sans-serif`;
-    ctx.fillText(cfg.title, L.W / 2, fy + L.footer * (hasDate ? 0.42 : 0.5), L.W - L.pad * 2);
+  const hasDate = c.date;
+  const titleY = c.titleY || (hasDate ? 0.42 : 0.5);
+  if (c.title) {
+    ctx.font = `800 ${Math.round(46 * base * (c.titleScale || 1))}px ${c.font || '-apple-system, "Apple SD Gothic Neo", sans-serif'}`;
+    ctx.fillText(c.title, L.W / 2, fy + L.footer * titleY, L.W - L.pad * 2);
   }
   if (hasDate) {
     const d = new Date();
     const txt = `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`;
     ctx.globalAlpha = 0.7;
     ctx.font = `500 ${Math.round(26 * base)}px -apple-system, sans-serif`;
-    ctx.fillText(txt, L.W / 2, fy + L.footer * (cfg.title ? 0.72 : 0.5));
+    ctx.fillText(txt, L.W / 2, fy + L.footer * (c.title ? Math.min(0.9, titleY + 0.3) : 0.5));
     ctx.globalAlpha = 1;
   }
+  const deco = THEMES[c.theme]?.deco;
+  if (deco) { ctx.save(); deco(ctx, L, S, fy, c); ctx.restore(); }
+}
+
+// ================= 테마 프레임 =================
+// 꾸밈 그리기 도구
+function emo(ctx, ch, x, y, size, rot = 0) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(rot * Math.PI / 180);
+  ctx.font = `${Math.round(size * 1.45)}px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif`;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(ch, 0, 0); ctx.restore();
+}
+function star(ctx, x, y, R, color, rot = 0) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(rot * Math.PI / 180);
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const rr = i % 2 ? R * 0.45 : R, a = -Math.PI / 2 + i * Math.PI / 5;
+    ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+  }
+  ctx.closePath(); ctx.fillStyle = color; ctx.lineJoin = 'round';
+  ctx.strokeStyle = color; ctx.lineWidth = R * 0.25; ctx.stroke(); ctx.fill(); ctx.restore();
+}
+// 사진 칸 안쪽인지 (흩뿌리는 장식이 사진을 가리지 않게)
+function inSlot(S, x, y, m = 0) { return S.some(s => x > s.x - m && x < s.x + s.w + m && y > s.y - m && y < s.y + s.h + m); }
+function dot(ctx, x, y, r, color) { ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fillStyle = color; ctx.fill(); }
+function bubble(ctx, x, y, r) {
+  dot(ctx, x, y, r, 'rgba(255,255,255,.55)');
+  dot(ctx, x - r * 0.3, y - r * 0.3, r * 0.25, 'rgba(255,255,255,.9)');
+}
+// 시드 고정 난수 → 매번 같은 위치
+function seeded(seed) { return () => (seed = (seed * 16807) % 2147483647) / 2147483647; }
+function titleWidth(ctx, L, c) {
+  const base = L.W > 800 ? 1.6 : 1;
+  ctx.font = `800 ${Math.round(46 * base * (c.titleScale || 1))}px -apple-system, sans-serif`;
+  return Math.min(ctx.measureText(c.title || '').width, L.W - L.pad * 2);
+}
+// 칸 사이 틈 위치 (가운데 장식용)
+function centerGap(S) {
+  const a = S[0], b = S[S.length - 1];
+  return { x: (a.x + b.x + b.w) / 2, y: (a.y + b.y + b.h) / 2 };
+}
+
+const THEMES = {
+  none: { name: '기본', set: { titleTop: false, titleY: null, titleScale: 1, slotColor: null } },
+  studioPink:   { name: '스튜디오 핑크', set: { layout: 'grid', bg: '#ffc4c8', fg: '#c4524f', title: 'Photo Studio', titleTop: true, titleY: 0.62, titleScale: 0.75, round: true, date: false, slotColor: '#ffffff' }, deco: decoStudio },
+  studioGreen:  { name: '스튜디오 그린', set: { layout: 'grid', bg: '#4fa884', fg: '#16271f', title: 'Photo Studio', titleTop: true, titleY: 0.62, titleScale: 0.75, round: true, date: false, slotColor: '#ffffff' }, deco: decoStudio },
+  studioYellow: { name: '스튜디오 옐로', set: { layout: 'grid', bg: '#ffe680', fg: '#2b2b2b', title: 'Photo Studio', titleTop: true, titleY: 0.62, titleScale: 0.75, round: true, date: false, slotColor: '#ffffff' }, deco: decoStudio },
+  studioBlue:   { name: '스튜디오 블루', set: { layout: 'grid', bg: '#ade8fa', fg: '#1d2b35', title: 'Photo Studio', titleTop: true, titleY: 0.62, titleScale: 0.75, round: true, date: false, slotColor: '#ffffff' }, deco: decoStudio },
+  summer:   { name: '여름 바다', set: { layout: 'grid', bg: '#a7c4e0', fg: '#ffffff', title: 'Summer', titleTop: true, titleY: 0.55, titleScale: 1, round: false, date: false, slotColor: '#ffffff' }, deco: decoSummer },
+  xmas:     { name: '크리스마스', set: { layout: 'grid', bg: '#c94a43', fg: '#ffffff', title: 'Merry Christmas', titleTop: true, titleY: 0.55, titleScale: 0.85, round: true, date: true, slotColor: '#ffffff' }, deco: decoXmas },
+  spring:   { name: '벚꽃', set: { layout: 'grid', bg: '#ffe1ea', fg: '#e0607e', title: 'Spring Day', titleTop: true, titleY: 0.55, titleScale: 0.95, round: true, date: false, slotColor: '#ffffff' }, deco: decoSpring },
+  birthday: { name: '생일 파티', set: { layout: 'grid', bg: '#fff0b3', fg: '#ff6f61', title: 'Happy Birthday', titleTop: true, titleY: 0.55, titleScale: 0.85, round: true, date: true, slotColor: '#ffffff' }, deco: decoBirthday },
+  night:    { name: '별밤', set: { layout: 'grid', bg: '#2c2f63', fg: '#fff6c9', title: 'Good Night', titleTop: true, titleY: 0.55, titleScale: 0.95, round: true, date: false, slotColor: '#ffffff' }, deco: decoNight },
+};
+
+function decoStudio(ctx, L, S, fy, c) {
+  // 제목 위 작은 웃는 얼굴
+  const k = L.W / 1200 * (L.cols > 1 ? 1 : 2);
+  const cx = L.W / 2, cy = fy + L.footer * 0.3;
+  ctx.fillStyle = c.fg; ctx.strokeStyle = c.fg; ctx.lineCap = 'round';
+  dot(ctx, cx - 11 * k, cy - 6 * k, 4 * k, c.fg); dot(ctx, cx + 11 * k, cy - 6 * k, 4 * k, c.fg);
+  ctx.lineWidth = 4.5 * k; ctx.beginPath(); ctx.arc(cx, cy, 15 * k, 0.2 * Math.PI, 0.8 * Math.PI); ctx.stroke();
+}
+function decoSummer(ctx, L, S, fy, c) {
+  const k = L.W / 1200 * (L.cols > 1 ? 1 : 2);
+  const tw = titleWidth(ctx, L, c), ty = fy + L.footer * 0.55;
+  star(ctx, L.W / 2 - tw / 2 - 40 * k, ty, 16 * k, '#ffd45e', -10);
+  star(ctx, L.W / 2 + tw / 2 + 40 * k, ty, 16 * k, '#ffd45e', 12);
+  emo(ctx, '⭐', L.W - 90 * k, fy + L.footer * 0.85, 110 * k, 15);
+  const g = centerGap(S);
+  emo(ctx, '🐢', g.x, g.y, 110 * k, -15);
+  emo(ctx, '🐚', 40 * k, g.y - 30 * k, 90 * k, -30);
+  emo(ctx, '🌿', L.W - 35 * k, g.y + 40 * k, 80 * k, 20);
+  emo(ctx, '🪸', 50 * k, L.H - 120 * k, 140 * k, 0);
+  emo(ctx, '🪸', L.W - 110 * k, L.H - 90 * k, 170 * k, 0);
+  [[0.58, 0.17, 18], [0.55, 0.19, 10], [0.96, 0.62, 16], [0.95, 0.66, 10], [0.45, 0.97, 16], [0.5, 0.98, 10], [0.8, 0.99, 12]]
+    .forEach(([x, y, r]) => bubble(ctx, L.W * x, L.H * y, r * k));
+}
+function decoXmas(ctx, L, S, fy, c) {
+  const k = L.W / 1200 * (L.cols > 1 ? 1 : 2);
+  const rnd = seeded(7);
+  for (let i = 0; i < 160; i++) { const x = rnd() * L.W, y = rnd() * L.H, r = (3 + rnd() * 6) * k; if (!inSlot(S, x, y, r)) dot(ctx, x, y, r, 'rgba(255,255,255,.8)'); }
+  emo(ctx, '❄️', 80 * k, fy + L.footer * 0.45, 70 * k, -10);
+  emo(ctx, '❄️', L.W - 80 * k, fy + L.footer * 0.45, 70 * k, 10);
+  emo(ctx, '🎄', 70 * k, L.H - 110 * k, 150 * k);
+  emo(ctx, '🎁', L.W - 80 * k, L.H - 70 * k, 110 * k, 8);
+  const g = centerGap(S);
+  emo(ctx, '⛄', g.x, g.y, 100 * k);
+}
+function decoSpring(ctx, L, S, fy, c) {
+  const k = L.W / 1200 * (L.cols > 1 ? 1 : 2);
+  const rnd = seeded(21);
+  for (let i = 0; i < 26; i++) {
+    const x = rnd() * L.W, y = rnd() * L.H;
+    const onEdge = x < L.pad || x > L.W - L.pad || y < L.footer || y > L.H - L.pad - 10;
+    if (onEdge) emo(ctx, '🌸', x, y, (30 + rnd() * 30) * k, rnd() * 360);
+  }
+  emo(ctx, '🌸', 90 * k, fy + L.footer * 0.5, 90 * k, -15);
+  emo(ctx, '🌷', L.W - 90 * k, fy + L.footer * 0.5, 90 * k, 10);
+  const g = centerGap(S);
+  emo(ctx, '🌸', g.x, g.y, 90 * k, 20);
+}
+function decoBirthday(ctx, L, S, fy, c) {
+  const k = L.W / 1200 * (L.cols > 1 ? 1 : 2);
+  const rnd = seeded(3), colors = ['#ff6f61', '#5ab6ff', '#7bd389', '#b28dff', '#ffb547'];
+  for (let i = 0; i < 220; i++) {
+    const x = rnd() * L.W, y = rnd() * L.H, a = rnd() * Math.PI;
+    if (inSlot(S, x, y, 8 * k)) continue;
+    ctx.save(); ctx.translate(x, y); ctx.rotate(a);
+    ctx.fillStyle = colors[i % colors.length]; ctx.fillRect(-6 * k, -3 * k, 12 * k, 6 * k); ctx.restore();
+  }
+  emo(ctx, '🎈', 80 * k, fy + L.footer * 0.5, 110 * k, -10);
+  emo(ctx, '🎉', L.W - 80 * k, fy + L.footer * 0.5, 100 * k, 10);
+  emo(ctx, '🎂', L.W - 90 * k, L.H - 80 * k, 120 * k);
+  const g = centerGap(S);
+  emo(ctx, '🎁', g.x, g.y, 90 * k, -8);
+}
+function decoNight(ctx, L, S, fy, c) {
+  const k = L.W / 1200 * (L.cols > 1 ? 1 : 2);
+  const rnd = seeded(11);
+  for (let i = 0; i < 160; i++) { const x = rnd() * L.W, y = rnd() * L.H, r = (2 + rnd() * 4) * k; if (!inSlot(S, x, y, r)) dot(ctx, x, y, r, 'rgba(255,246,201,.85)'); }
+  emo(ctx, '🌙', 90 * k, fy + L.footer * 0.5, 100 * k, -20);
+  star(ctx, L.W - 90 * k, fy + L.footer * 0.45, 26 * k, '#ffe27a', 10);
+  star(ctx, L.W - 150 * k, fy + L.footer * 0.75, 14 * k, '#ffe27a', -10);
+  emo(ctx, '✨', L.W - 80 * k, L.H - 80 * k, 90 * k);
+  const g = centerGap(S);
+  star(ctx, g.x, g.y, 34 * k, '#ffe27a', 0);
+}
+
+function applyTheme(key) {
+  const t = THEMES[key];
+  if (key === 'none') Object.assign(cfg, { bg: '#ffffff', fg: '#111111', title: 'my four cut', date: true, round: false });
+  Object.assign(cfg, t.set, { theme: key });
+  saveCfg(); refreshHome();
+}
+function buildThemeCards() {
+  const el = $('themeCards'); el.innerHTML = '';
+  const big = document.createElement('canvas');
+  Object.entries(THEMES).forEach(([key, t]) => {
+    const c = { ...DEFAULTS, ...(key === 'none' ? { layout: 'grid' } : {}), ...t.set, theme: key, filter: 'none' };
+    render(big, [], { placeholder: true }, c, null);
+    const b = document.createElement('button');
+    b.className = 'theme-card'; b.dataset.key = key;
+    const th = document.createElement('canvas');
+    th.width = 120; th.height = 180;
+    th.getContext('2d').drawImage(big, 0, 0, 120, 180);
+    const span = document.createElement('span'); span.textContent = t.name;
+    b.append(th, span); b.onclick = () => applyTheme(key);
+    el.appendChild(b);
+  });
 }
 
 // ================= 홈 화면 =================
@@ -347,6 +512,7 @@ function refreshHome() {
   $('mirrorToggle').checked = cfg.mirror;
   $('overlayClear').hidden = !cfg.overlay;
   $('overlaySize').textContent = `${layout().W} × ${layout().H}`;
+  document.querySelectorAll('.theme-card').forEach(b => b.classList.toggle('on', b.dataset.key === (cfg.theme || 'none')));
   render($('framePreview'), [], { placeholder: true });
 }
 $('titleInput').oninput = e => { cfg.title = e.target.value; saveCfg(); render($('framePreview'), [], { placeholder: true }); };
@@ -579,6 +745,7 @@ function toast(msg) {
 // ================= 시작 =================
 (async () => {
   if (cfg.overlay) { try { overlayImg = await loadImage(cfg.overlay); } catch { cfg.overlay = null; } }
+  buildThemeCards();
   refreshHome();
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
 })();
