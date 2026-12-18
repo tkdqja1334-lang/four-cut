@@ -82,6 +82,9 @@
   .shoot-bar .btn.primary { background: var(--accent); }
   .thumbs { display: flex; gap: 8px; }
   .thumbs canvas, .thumbs div { width: 64px; height: 48px; border-radius: 8px; background: rgba(255,255,255,.1); object-fit: cover; }
+  .shoot-filters { justify-content: center; }
+  .shoot-filters .chip { background: rgba(255,255,255,.12); border-color: transparent; color: #fff; padding: 9px 16px; font-size: 15px; }
+  .shoot-filters .chip.on { background: #fff; color: var(--accent); }
   .shoot-bar .btn.now { background: #ffd34d; color: #2b2420; }
   .pick-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
   .pick-item { position: relative; border-radius: 12px; overflow: hidden; border: 4px solid transparent; background: #fff; padding: 0; }
@@ -206,6 +209,7 @@
   </div>
   <div class="cam-error" id="camError" hidden></div>
   <div class="thumbs" id="thumbs"></div>
+  <div class="row shoot-filters" id="shootFilters"></div>
   <div class="shoot-bar">
     <button class="btn" id="cancelShoot">✕ 취소</button>
     <button class="btn primary" id="shutterBtn">촬영하기</button>
@@ -631,11 +635,12 @@ function stopCamera() {
 function fitCamWrap() {
   const s = slots(layout())[0];
   const ratio = s.w / s.h;
-  const maxW = window.innerWidth - 60, maxH = window.innerHeight - 180;
+  const maxW = window.innerWidth - 60, maxH = window.innerHeight - 240;
   let w = maxW, h = w / ratio;
   if (h > maxH) { h = maxH; w = h * ratio; }
   $('camWrap').style.width = w + 'px'; $('camWrap').style.height = h + 'px';
   $('camWrap').classList.toggle('mirror', cfg.mirror && facing === 'user');
+  applyLiveFilter();
 }
 window.addEventListener('resize', () => { if ($('shoot').classList.contains('active')) fitCamWrap(); });
 
@@ -711,6 +716,13 @@ async function runShoot() {
   if (shots.length > shotCount()) openPick();
   else { photos = shots.slice(); showResult(); }
 }
+// 카메라 미리보기에 필터를 바로 보여줌 (사진에는 결과 화면에서 같은 필터가 적용됨)
+function applyLiveFilter() {
+  $('video').style.filter = $('thumbs').style.filter = FILTERS[cfg.filter]?.css || 'none';
+  chips($('shootFilters'), Object.entries(FILTERS).map(([k, v]) => [k, v.name]), cfg.filter, k => {
+    cfg.filter = k; saveCfg(); applyLiveFilter();
+  });
+}
 function openShoot(index = -1) {
   retakeIndex = index;
   if (index < 0) { photos = []; shots = []; picked = []; }
@@ -719,6 +731,7 @@ function openShoot(index = -1) {
   $('shotCount').textContent = index >= 0 ? `${index + 1}번 칸 다시 찍기` : `0 / ${totalShots()}`;
   $('countdown').textContent = '';
   updateThumbs();
+  applyLiveFilter();
   startCamera();
 }
 $('startBtn').onclick = () => openShoot();
