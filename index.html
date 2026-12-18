@@ -27,14 +27,17 @@
     font-family: -apple-system, "Apple SD Gothic Neo", "Pretendard", "Malgun Gothic", sans-serif;
     -webkit-user-select: none; user-select: none; overscroll-behavior: none; }
   button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; }
-  .screen { display: none; height: 100%; padding: max(20px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left)); }
+  .screen { display: none; height: 100vh; height: 100dvh; overflow: hidden; padding: max(20px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left)); }
   .screen.active { display: flex; }
 
   /* ---------- 홈 / 프레임 설정 ---------- */
   #home { gap: 28px; }
-  .preview-col { flex: 1 1 50%; display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 0; gap: 16px; }
-  .preview-col canvas { max-width: 100%; max-height: calc(100% - 90px); box-shadow: 0 10px 40px rgba(80,40,20,.15); border-radius: 6px; background: #fff; }
-  .settings-col { flex: 1 1 50%; max-width: 520px; overflow-y: auto; display: flex; flex-direction: column; gap: 18px; padding-bottom: 20px; }
+  .preview-col { flex: 1 1 50%; display: flex; flex-direction: column; align-items: stretch; min-width: 0; min-height: 0; gap: 16px; }
+  /* 미리보기 그림은 남는 공간 안에 비율 유지해서 맞춤 */
+  .canvas-box { flex: 1 1 0; min-height: 0; min-width: 0; position: relative; }
+  .canvas-box canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain;
+    filter: drop-shadow(0 8px 20px rgba(80,40,20,.18)); }
+  .settings-col { flex: 1 1 50%; max-width: 520px; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; display: flex; flex-direction: column; gap: 18px; padding-bottom: 20px; }
   h1 { margin: 6px 0 0; font-size: 30px; letter-spacing: -0.5px; }
   h1 small { display: block; font-size: 15px; color: var(--sub); font-weight: 500; margin-top: 4px; }
   .group { background: var(--card); border-radius: var(--radius); padding: 18px; border: 1px solid var(--line); }
@@ -62,7 +65,7 @@
   .theme-card.on canvas { border-color: var(--accent); }
   .theme-card.on { color: var(--accent); }
   .hint { font-size: 13px; color: var(--sub); margin-top: 10px; line-height: 1.5; }
-  .actions { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
+  .actions { flex: 0 0 auto; display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
 
   /* ---------- 촬영 ---------- */
   #shoot { background: #111; color: #fff; flex-direction: column; align-items: center; justify-content: center; gap: 18px; }
@@ -83,9 +86,10 @@
 
   /* ---------- 결과 ---------- */
   #result { gap: 28px; }
-  .result-side { flex: 1 1 45%; max-width: 460px; display: flex; flex-direction: column; gap: 18px; justify-content: center; overflow-y: auto; }
-  .result-col { flex: 1 1 55%; display: flex; align-items: center; justify-content: center; min-width: 0; }
-  .result-col canvas { max-width: 100%; max-height: 100%; box-shadow: 0 10px 40px rgba(80,40,20,.18); border-radius: 6px; }
+  .result-side { flex: 1 1 45%; max-width: 460px; display: flex; flex-direction: column; gap: 18px; overflow-y: auto; min-height: 0; -webkit-overflow-scrolling: touch; }
+  .result-side > :first-child { margin-top: auto; }
+  .result-side > :last-child { margin-bottom: auto; }
+  .result-col { flex: 1 1 55%; display: flex; min-width: 0; min-height: 0; }
   .toast { position: fixed; left: 50%; bottom: 40px; transform: translateX(-50%) translateY(30px); background: rgba(30,20,15,.9); color: #fff; padding: 14px 22px; border-radius: 14px; font-weight: 600; opacity: 0; transition: .25s; pointer-events: none; z-index: 10; }
   .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 
@@ -108,8 +112,9 @@
 
   @media (orientation: portrait) {
     #home, #result { flex-direction: column; }
-    .preview-col, .result-col { flex: 0 0 48%; }
-    .settings-col, .result-side { max-width: none; flex: 1 1 auto; }
+    #home, #result { gap: 18px; }
+    .preview-col, .result-col { flex: 0 0 44%; }
+    .settings-col, .result-side { max-width: none; flex: 1 1 0; }
   }
 </style>
 </head>
@@ -118,7 +123,7 @@
 <!-- 홈: 프레임 설정 -->
 <section id="home" class="screen active">
   <div class="preview-col">
-    <canvas id="framePreview"></canvas>
+    <div class="canvas-box"><canvas id="framePreview"></canvas></div>
     <div class="actions">
       <button class="btn big primary" id="startBtn">📸 촬영 시작</button>
       <button class="btn" id="pickPhotosBtn">🖼 사진첩에서 만들기</button>
@@ -202,7 +207,7 @@
 
 <!-- 결과 -->
 <section id="result" class="screen">
-  <div class="result-col"><canvas id="resultCanvas"></canvas></div>
+  <div class="result-col canvas-box"><canvas id="resultCanvas"></canvas></div>
   <div class="result-side">
     <h1>완성!<small>사진을 누르면 그 칸만 다시 찍을 수 있어요</small></h1>
     <div class="group">
@@ -687,8 +692,10 @@ function showResult() {
 }
 $('resultCanvas').onclick = e => {
   const c = $('resultCanvas'), rect = c.getBoundingClientRect();
-  const x = (e.clientX - rect.left) * c.width / rect.width;
-  const y = (e.clientY - rect.top) * c.height / rect.height;
+  const k = Math.min(rect.width / c.width, rect.height / c.height); // 실제 그려진 크기 비율
+  const ox = (rect.width - c.width * k) / 2, oy = (rect.height - c.height * k) / 2;
+  const x = (e.clientX - rect.left - ox) / k;
+  const y = (e.clientY - rect.top - oy) / k;
   const i = slots(layout()).findIndex(s => x >= s.x && x <= s.x + s.w && y >= s.y && y <= s.y + s.h);
   if (i >= 0) openShoot(i);
 };
