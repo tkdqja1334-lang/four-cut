@@ -3,7 +3,7 @@
 // 공개 키는 원래 웹페이지에 넣어 쓰도록 만들어진 키라 여기 적어도 괜찮아요.
 // (service_role / secret 키는 절대 넣지 마세요)
 window.FOURCUT_CONFIG = {
-  supabaseUrl: '',
-  supabaseKey: '',
+  supabaseUrl: 'https://rtlavztyfbzizenqyffa.supabase.co',
+  supabaseKey: 'sb_publishable_Ibn9ErgJdPwB9mP35DXhZw_ZReRUrZ9',
   bucket: 'photos',
 };
