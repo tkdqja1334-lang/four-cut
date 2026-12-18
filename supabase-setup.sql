@@ -10,3 +10,15 @@ create policy "fourcut upload only"
 on storage.objects for insert
 to anon
 with check (bucket_id = 'photos');
+
+-- 3) 1시간 지난 사진 자동 삭제
+--    먼저 supabase/functions/cleanup/index.ts 를 Edge Function 'cleanup' 으로 배포하고
+--    (Verify JWT 끔: 1시간 지난 사진만 지우므로 누가 불러도 문제없음) 아래를 실행하세요.
+create extension if not exists pg_cron;
+create extension if not exists pg_net with schema extensions;
+select cron.schedule('fourcut-cleanup', '*/5 * * * *', $$
+  select net.http_post(
+    url := 'https://rtlavztyfbzizenqyffa.supabase.co/functions/v1/cleanup',
+    headers := '{"Content-Type": "application/json"}'::jsonb,
+    body := '{}'::jsonb)
+$$);
