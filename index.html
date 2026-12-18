@@ -98,6 +98,14 @@
   .spinner { width: 48px; height: 48px; border: 5px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin 1s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
 
+  #printArea { display: none; }
+  @media print {
+    html, body { background: #fff !important; height: auto; }
+    body > *:not(#printArea) { display: none !important; }
+    #printArea { display: flex !important; justify-content: center; }
+    #printArea img { display: block; }
+  }
+
   @media (orientation: portrait) {
     #home, #result { flex-direction: column; }
     .preview-col, .result-col { flex: 0 0 48%; }
@@ -160,6 +168,14 @@
     </div>
 
     <div class="group">
+      <div class="label">인쇄 용지</div>
+      <div class="row" id="paperChips"></div>
+      <div class="switch" style="margin-top:12px">세로 컷은 2장 나란히 인쇄 <input type="checkbox" id="twinToggle"></div>
+      <div class="hint">인쇄하기를 누르면 아이패드 인쇄 창(에어프린트)이 열려요. 프린터·매수·용지는 그 창에서도 고를 수 있어요.<br>
+        사진 용지에 꽉 차게 뽑으려면 프린터 설정에서 '여백 없음(테두리 없음)'을 켜 주세요.</div>
+    </div>
+
+    <div class="group">
       <div class="label">촬영 설정</div>
       <div class="row" id="timerChips"></div>
       <div class="switch" style="margin-top:12px">좌우 반전(거울 모드) <input type="checkbox" id="mirrorToggle"></div>
@@ -195,6 +211,7 @@
     </div>
     <button class="btn big primary" id="saveBtn">💾 사진 저장 / 공유</button>
     <button class="btn big" id="qrBtn" hidden>📱 QR로 받기</button>
+    <button class="btn big" id="printBtn">🖨 인쇄하기</button>
     <div class="actions">
       <button class="btn" id="retakeAll">처음부터 다시 찍기</button>
       <button class="btn" id="backHome">프레임 바꾸기</button>
@@ -211,6 +228,9 @@
     <button class="btn primary" id="qrClose">닫기</button>
   </div>
 </div>
+
+<div id="printArea"></div>
+<style id="pageStyle"></style>
 
 <div class="toast" id="toast"></div>
 <script src="config.js"></script>
@@ -236,7 +256,7 @@ const FILTERS = {
 };
 
 const DEFAULTS = { layout: 'strip', bg: '#ffffff', fg: '#111111', title: 'my four cut', date: true,
-                   round: false, timer: 5, mirror: true, overlay: null, filter: 'none', theme: 'none' };
+                   round: false, timer: 5, mirror: true, overlay: null, filter: 'none', theme: 'none', paper: '4x6', twin: true };
 let cfg = loadCfg();
 let overlayImg = null;
 let photos = [];          // 각 칸의 캡처 (canvas)
@@ -510,6 +530,8 @@ function refreshHome() {
   $('dateToggle').checked = cfg.date;
   $('roundToggle').checked = cfg.round;
   $('mirrorToggle').checked = cfg.mirror;
+  chips($('paperChips'), Object.entries(PAPERS).map(([k, v]) => [k, v.name]), cfg.paper, k => set('paper', k));
+  $('twinToggle').checked = cfg.twin;
   $('overlayClear').hidden = !cfg.overlay;
   $('overlaySize').textContent = `${layout().W} × ${layout().H}`;
   document.querySelectorAll('.theme-card').forEach(b => b.classList.toggle('on', b.dataset.key === (cfg.theme || 'none')));
@@ -519,6 +541,7 @@ $('titleInput').oninput = e => { cfg.title = e.target.value; saveCfg(); render($
 $('dateToggle').onchange = e => set('date', e.target.checked);
 $('roundToggle').onchange = e => set('round', e.target.checked);
 $('mirrorToggle').onchange = e => set('mirror', e.target.checked);
+$('twinToggle').onchange = e => set('twin', e.target.checked);
 $('overlayBtn').onclick = () => $('overlayFile').click();
 $('overlayClear').onclick = () => { overlayImg = null; set('overlay', null); };
 $('overlayFile').onchange = async e => {
@@ -735,6 +758,39 @@ $('qrBtn').onclick = async () => {
   $('qrHint').innerHTML = '휴대폰 카메라로 QR을 찍으면 사진이 열려요.<br>사진을 길게 눌러 저장하세요.';
 };
 $('qrClose').onclick = () => { $('qrModal').hidden = true; };
+
+// ================= 인쇄 =================
+// 사진 크기: 4×6인치(10×15cm) 세로. A4는 실제 크기로 가운데, A4 꽉 채우기는 비율 유지해서 최대로
+const PAPERS = {
+  '4x6':  { name: '사진 용지 4×6 (10×15cm)', page: '4in 6in', margin: '0', w: '4in', h: '6in' },
+  'a4':   { name: 'A4에 실제 크기', page: 'A4 portrait', margin: '12mm', w: '100mm', h: '150mm' },
+  'a4fit':{ name: 'A4에 크게', page: 'A4 portrait', margin: '10mm', w: '180mm', h: '270mm' },
+};
+function printImage() {
+  const src = $('resultCanvas');
+  // 세로 컷(폭:높이 = 1:3)은 4×6 한 장에 두 줄 나란히 (자르면 2명이 나눠 가짐)
+  const isStrip = src.width * 2 <= src.height * 0.75;
+  if (!(isStrip && cfg.twin)) return src.toDataURL('image/jpeg', 0.95);
+  const c = document.createElement('canvas');
+  c.width = src.width * 2; c.height = src.height;
+  const x = c.getContext('2d');
+  x.drawImage(src, 0, 0); x.drawImage(src, src.width, 0);
+  // 가운데 자르는 선
+  x.strokeStyle = 'rgba(0,0,0,.25)'; x.lineWidth = 2; x.setLineDash([10, 10]);
+  x.beginPath(); x.moveTo(src.width, 0); x.lineTo(src.width, src.height); x.stroke();
+  return c.toDataURL('image/jpeg', 0.95);
+}
+$('printBtn').onclick = async () => {
+  const P = PAPERS[cfg.paper] || PAPERS['4x6'];
+  $('pageStyle').textContent = `@page { size: ${P.page}; margin: ${P.margin}; }
+    #printArea img { width: ${P.w}; height: ${P.h}; object-fit: contain; }`;
+  const img = new Image();
+  img.src = printImage();
+  await img.decode().catch(() => {});
+  $('printArea').replaceChildren(img);
+  setTimeout(() => window.print(), 50);
+};
+window.addEventListener('afterprint', () => $('printArea').replaceChildren());
 
 let toastTimer;
 function toast(msg) {
