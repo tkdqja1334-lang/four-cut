@@ -1,0 +1,13 @@
+{
+  "name": "나만의 네컷",
+  "short_name": "네컷",
+  "start_url": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#fff7f3",
+  "theme_color": "#fff7f3",
+  "icons": [
+    { "src": "icon-180.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}
