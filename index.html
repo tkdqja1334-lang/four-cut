@@ -71,7 +71,11 @@
   #shoot { background: #111; color: #fff; flex-direction: column; align-items: center; justify-content: center; gap: 18px; }
   .cam-wrap { position: relative; border-radius: 20px; overflow: hidden; background: #000; max-width: 100%; max-height: calc(100% - 140px); }
   .cam-wrap video { display: block; width: 100%; height: 100%; object-fit: cover; }
-  .cam-wrap.mirror video { transform: scaleX(-1); }
+  .cam-wrap { flex: none; }
+  .zoom-bar { display: flex; align-items: center; gap: 12px; height: 44px; font-weight: 600; font-size: 15px; }
+  .zoom-bar input { width: min(300px, 40vw); height: 44px; margin: 0; accent-color: var(--accent); }
+  .zoom-bar button { width: 44px; height: 44px; border-radius: 50%; background: rgba(255,255,255,.12); color: #fff; font-size: 22px; }
+  .zoom-bar output { min-width: 52px; }
   .countdown { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 160px; font-weight: 800; text-shadow: 0 4px 30px rgba(0,0,0,.5); pointer-events: none; }
   .flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
   .flash.go { animation: flash .35s ease-out; }
@@ -209,6 +213,13 @@
   </div>
   <div class="cam-error" id="camError" hidden></div>
   <div class="thumbs" id="thumbs"></div>
+  <div class="zoom-bar">
+    <span>화면 배율</span>
+    <button id="zoomOut" aria-label="넓게">−</button>
+    <input type="range" id="zoomRange" min="1" max="2.5" step="0.1" aria-label="화면 배율">
+    <button id="zoomIn" aria-label="가깝게">+</button>
+    <output id="zoomText"></output>
+  </div>
   <div class="row shoot-filters" id="shootFilters"></div>
   <div class="shoot-bar">
     <button class="btn" id="cancelShoot">✕ 취소</button>
@@ -294,7 +305,8 @@ const FILTERS = {
 };
 
 const DEFAULTS = { layout: 'strip', bg: '#ffffff', fg: '#111111', title: 'my four cut', date: true,
-                   round: false, timer: 5, mirror: true, overlay: null, filter: 'none', theme: 'none', paper: '4x6', twin: true, extra: 2 };
+                   round: false, timer: 5, mirror: true, overlay: null, filter: 'none', theme: 'none', paper: '4x6', twin: true, extra: 2,
+                   zoomFront: 1.4, zoomBack: 1 };
 let cfg = loadCfg();
 let overlayImg = null;
 let photos = [];          // 각 칸의 캡처 (canvas)
@@ -332,9 +344,9 @@ function roundRect(ctx, x, y, w, h, r) {
   ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
   ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
 }
-function drawCover(ctx, src, s) {
+function drawCover(ctx, src, s, zoom = 1) {
   const sw = src.videoWidth || src.width, sh = src.videoHeight || src.height;
-  const scale = Math.max(s.w / sw, s.h / sh);
+  const scale = Math.max(s.w / sw, s.h / sh) * zoom;
   const cw = s.w / scale, ch = s.h / scale;
   ctx.drawImage(src, (sw - cw) / 2, (sh - ch) / 2, cw, ch, s.x, s.y, s.w, s.h);
 }
@@ -635,13 +647,29 @@ function stopCamera() {
 function fitCamWrap() {
   const s = slots(layout())[0];
   const ratio = s.w / s.h;
-  const maxW = window.innerWidth - 60, maxH = window.innerHeight - 240;
+  const maxW = window.innerWidth - 60, maxH = window.innerHeight - 310;
   let w = maxW, h = w / ratio;
   if (h > maxH) { h = maxH; w = h * ratio; }
   $('camWrap').style.width = w + 'px'; $('camWrap').style.height = h + 'px';
-  $('camWrap').classList.toggle('mirror', cfg.mirror && facing === 'user');
+  applyZoom();
   applyLiveFilter();
 }
+// 화면 배율: 광각 전면 카메라의 가운데만 잘라 씀. 앞/뒤 카메라 따로 기억하고, 미리보기와 촬영에 같은 값 사용
+function zoomKey() { return facing === 'user' ? 'zoomFront' : 'zoomBack'; }
+function camZoom() { return Math.min(2.5, Math.max(1, Number(cfg[zoomKey()]) || 1)); }
+function applyZoom() {
+  const z = camZoom(), flip = cfg.mirror && facing === 'user' ? -1 : 1;
+  $('video').style.transform = `scale(${z * flip}, ${z})`;
+  $('zoomRange').value = z;
+  $('zoomText').textContent = z.toFixed(1) + '배';
+}
+function setZoom(z) {
+  cfg[zoomKey()] = Math.round(Math.min(2.5, Math.max(1, z)) * 10) / 10;
+  saveCfg(); applyZoom();
+}
+$('zoomRange').oninput = e => setZoom(Number(e.target.value));
+$('zoomOut').onclick = () => setZoom(camZoom() - 0.1);
+$('zoomIn').onclick = () => setZoom(camZoom() + 0.1);
 window.addEventListener('resize', () => { if ($('shoot').classList.contains('active')) fitCamWrap(); });
 
 function capture() {
@@ -652,7 +680,7 @@ function capture() {
   c.width = Math.round(s.w * scale); c.height = Math.round(s.h * scale);
   const ctx = c.getContext('2d');
   if (cfg.mirror && facing === 'user') { ctx.translate(c.width, 0); ctx.scale(-1, 1); }
-  drawCover(ctx, v, { x: 0, y: 0, w: c.width, h: c.height });
+  drawCover(ctx, v, { x: 0, y: 0, w: c.width, h: c.height }, camZoom());
   return c;
 }
 let shots = [];        // 찍은 사진 전부 (칸 수 + 여분)
